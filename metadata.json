@@ -1,0 +1,6 @@
+{
+  "name": "VineLink — RCCG True Vine Assembly",
+  "description": "Private church communications and administration platform for RCCG True Vine Assembly. Manage church contacts, coordinate programmes, and send SMS announcements thoughtfully.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

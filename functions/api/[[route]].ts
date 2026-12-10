@@ -632,11 +632,11 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     }
   }
 
-  // 6. GET /api/termii/balance (Super Admin ONLY)
+  // 6. GET /api/termii/balance (Authorized Admins)
   if (method === 'GET' && routePath === '/termii/balance') {
-    if (admin.role !== 'super_admin') {
+    if (admin.role !== 'super_admin' && admin.role !== 'communications_admin') {
       return jsonResponse(
-        { success: false, error: 'Super Administrator privileges are required for this action.' },
+        { success: false, error: 'Administrator privileges are required to view SMS balance.' },
         403
       );
     }

@@ -265,9 +265,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [user, session?.access_token, getAuthHeaders]
   );
 
-  // Strictly Super Admin only: Communications Admins do not query Termii balance
+  // Authorized Administrators: Super Admins and Communications Admins can query Termii balance
   const fetchTermiiBalance = useCallback(async () => {
-    if (!user || !session?.access_token || user.role !== 'super_admin') {
+    if (!user || !session?.access_token || (user.role !== 'super_admin' && user.role !== 'communications_admin')) {
       setSmsBalance(null);
       setBalanceCurrency(null);
       setBalanceError(null);

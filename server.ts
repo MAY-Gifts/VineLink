@@ -414,8 +414,14 @@ async function startServer() {
     }
   });
 
-  // Super Admin ONLY: Check Termii balance & provider configuration status securely server-side
-  app.get('/api/termii/balance', requireAuthenticatedUser, requireSuperAdmin, async (_req, res) => {
+  // Authorized Administrators: Check Termii balance & provider configuration status securely server-side
+  app.get('/api/termii/balance', requireAuthenticatedUser, async (req: AuthenticatedRequest, res) => {
+    if (req.authUserRole !== 'super_admin' && req.authUserRole !== 'communications_admin') {
+      return res.status(403).json({
+        success: false,
+        error: 'Administrator privileges are required to view SMS balance.',
+      });
+    }
     const apiKey = (process.env.TERMII_API_KEY || '').trim();
     if (!apiKey) {
       return res.status(200).json({

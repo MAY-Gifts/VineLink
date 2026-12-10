@@ -118,8 +118,8 @@ export const AppLayout: React.FC = () => {
           })}
         </nav>
 
-        {/* Provider Status Widget — Restricted strictly to Super Administrators */}
-        {isSuperAdmin && (
+        {/* Provider Status Widget — Authorized Administrators */}
+        {user && (
           <div className="p-4 mx-4 mb-4 rounded-xl bg-[#292D25]/60 border border-[#536B43]/60 space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold text-[#DCE4D3]/80 uppercase tracking-wider flex items-center gap-1.5">

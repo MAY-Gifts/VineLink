@@ -545,16 +545,18 @@ export const Administration: React.FC<AdministrationProps> = ({ defaultTab = 'ch
             )}
           </form>
 
-          {/* SMS Provider Configuration — Strictly Super Admin only */}
-          {isSuperAdmin && (
+          {/* SMS Provider Configuration — Available to all Admins (Editing Super Admin only) */}
+          {user && (
             <div className="bg-[#FFFDF6] rounded-2xl border border-[#E9E2D0] p-6 sm:p-8 space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E9E2D0] pb-3">
                 <div>
                   <h3 className="text-base font-bold text-[#292D25] flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-[#3F5135]" /> SMS Provider Configuration (Super Admin Only)
+                    <ShieldCheck className="w-4 h-4 text-[#3F5135]" /> SMS Gateway & Credit Balance
                   </h3>
                   <p className="text-xs text-[#74796D]">
-                    Configure assembly-wide Termii routing and validate your default Sender ID. API keys remain protected on the server.
+                    {isSuperAdmin
+                      ? 'Configure assembly-wide Termii routing and validate your default Sender ID.'
+                      : 'View real-time Termii SMS credit balance and gateway connectivity.'}
                   </p>
                 </div>
                 <div className="text-xs font-semibold text-[#3F5135] tabular-nums">
@@ -583,10 +585,11 @@ export const Administration: React.FC<AdministrationProps> = ({ defaultTab = 'ch
                       id="provider-default-sender"
                       type="text"
                       maxLength={11}
+                      disabled={!isSuperAdmin}
                       value={providerDefaultSenderId}
                       onChange={e => setProviderDefaultSenderId(e.target.value)}
                       placeholder="rccgtva"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#E9E2D0] bg-[#F8F5EB] text-sm font-mono text-[#292D25]"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#E9E2D0] bg-[#F8F5EB] text-sm font-mono text-[#292D25] disabled:opacity-70"
                     />
                   </div>
                   <div>
@@ -595,9 +598,10 @@ export const Administration: React.FC<AdministrationProps> = ({ defaultTab = 'ch
                     </label>
                     <select
                       id="provider-default-channel"
+                      disabled={!isSuperAdmin}
                       value={providerDefaultChannel}
                       onChange={e => setProviderDefaultChannel(e.target.value === 'dnd' ? 'dnd' : 'generic')}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#E9E2D0] bg-[#FFFDF6] text-sm text-[#292D25]"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#E9E2D0] bg-[#FFFDF6] text-sm text-[#292D25] disabled:opacity-70"
                     >
                       <option value="generic">Generic Route (Standard)</option>
                       <option value="dnd">DND Route (Urgent Bypass)</option>
@@ -607,9 +611,10 @@ export const Administration: React.FC<AdministrationProps> = ({ defaultTab = 'ch
                     <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#292D25] cursor-pointer">
                       <input
                         type="checkbox"
+                        disabled={!isSuperAdmin}
                         checked={providerDlrEnabled}
                         onChange={e => setProviderDlrEnabled(e.target.checked)}
-                        className="w-4 h-4 rounded border-[#E9E2D0] text-[#3F5135]"
+                        className="w-4 h-4 rounded border-[#E9E2D0] text-[#3F5135] disabled:opacity-70"
                       />
                       <span>Track Termii DLR Webhooks</span>
                     </label>
@@ -623,15 +628,17 @@ export const Administration: React.FC<AdministrationProps> = ({ defaultTab = 'ch
                     onClick={() => { retryBalance(); refreshSenderIds(); }}
                     className="px-4 py-2 rounded-xl border border-[#E9E2D0] text-xs font-semibold text-[#292D25] hover:bg-[#F8F5EB]"
                   >
-                    Refresh Termii Sender IDs
+                    Refresh Termii Balance & IDs
                   </button>
-                  <button
-                    type="submit"
-                    disabled={savingProvider}
-                    className="px-6 py-2.5 rounded-xl bg-[#3F5135] hover:bg-[#536B43] text-white font-semibold text-sm disabled:opacity-50"
-                  >
-                    {savingProvider ? 'Saving...' : 'Save Provider Settings'}
-                  </button>
+                  {isSuperAdmin && (
+                    <button
+                      type="submit"
+                      disabled={savingProvider}
+                      className="px-6 py-2.5 rounded-xl bg-[#3F5135] hover:bg-[#536B43] text-white font-semibold text-sm disabled:opacity-50"
+                    >
+                      {savingProvider ? 'Saving...' : 'Save Provider Settings'}
+                    </button>
+                  )}
                 </div>
               </form>
 

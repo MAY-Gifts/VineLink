@@ -71,6 +71,39 @@ function sanitizeAuditDetails(details: unknown): Record<string, unknown> {
   return clean;
 }
 
+/**
+ * Safe runtime configuration diagnostics. This reports only whether a setting
+ * is present and where it was resolved from; it never returns credential values.
+ */
+function inspectEnvSetting(
+  env: ApiEnv,
+  primaryName: string,
+  viteName?: string
+): { configured: boolean; source: 'runtime' | 'process' | 'missing' } {
+  const proc = typeof process !== 'undefined' ? process.env : undefined;
+  const runtimePrimary = env[primaryName];
+  if (typeof runtimePrimary === 'string' && runtimePrimary.trim()) {
+    return { configured: true, source: 'runtime' };
+  }
+  if (viteName) {
+    const runtimeVite = env[viteName];
+    if (typeof runtimeVite === 'string' && runtimeVite.trim()) {
+      return { configured: true, source: 'runtime' };
+    }
+  }
+  const processPrimary = proc?.[primaryName];
+  if (typeof processPrimary === 'string' && processPrimary.trim()) {
+    return { configured: true, source: 'process' };
+  }
+  if (viteName) {
+    const processVite = proc?.[viteName];
+    if (typeof processVite === 'string' && processVite.trim()) {
+      return { configured: true, source: 'process' };
+    }
+  }
+  return { configured: false, source: 'missing' };
+}
+
 export function getResolvedSupabaseEnv(env: ApiEnv) {
   const proc = typeof process !== 'undefined' ? process.env : undefined;
   const url = String(
@@ -323,6 +356,27 @@ export async function handleApiRequest(
       ? routeParts
       : url.pathname.replace(/^\/?api\/?/, '').split('/').filter(Boolean);
   const routePath = `/${effectiveRouteParts.join('/')}`;
+
+  // Diagnostic endpoint: presence/source only; never exposes credential values.
+  // Remove this endpoint after the Cloudflare runtime configuration issue is resolved.
+  if (method === 'GET' && routePath === '/health/config') {
+    const settings = {
+      SUPABASE_URL: inspectEnvSetting(env, 'SUPABASE_URL', 'VITE_SUPABASE_URL'),
+      SUPABASE_ANON_KEY: inspectEnvSetting(env, 'SUPABASE_ANON_KEY', 'VITE_SUPABASE_ANON_KEY'),
+      SUPABASE_SERVICE_ROLE_KEY: inspectEnvSetting(env, 'SUPABASE_SERVICE_ROLE_KEY', 'VITE_SUPABASE_SERVICE_ROLE_KEY'),
+      TERMII_API_KEY: inspectEnvSetting(env, 'TERMII_API_KEY', 'VITE_TERMII_API_KEY'),
+      TERMII_BASE_URL: inspectEnvSetting(env, 'TERMII_BASE_URL', 'VITE_TERMII_BASE_URL'),
+      APP_URL: inspectEnvSetting(env, 'APP_URL', 'VITE_APP_URL'),
+      TERMII_SECRET_KEY: inspectEnvSetting(env, 'TERMII_SECRET_KEY', 'VITE_TERMII_SECRET_KEY'),
+    };
+    return jsonResponse({
+      diagnostic: true,
+      runtime: 'cloudflare-worker',
+      envObjectReceived: Boolean(env && typeof env === 'object'),
+      settings,
+      note: 'Only presence and source are reported. No credential values are returned.',
+    });
+  }
 
   // 1. GET /api/health
   if (method === 'GET' && routePath === '/health') {

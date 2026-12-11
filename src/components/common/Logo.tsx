@@ -1,5 +1,8 @@
 import React from 'react';
 
+export const VINELINK_LOGO_SRC =
+  '/assets/aistudio/file_00000000e6d48210921b6fadd7bd7c8b_3f43b0a1.png';
+
 interface LogoProps {
   variant?: 'light' | 'dark' | 'auto';
   size?: 'sm' | 'md' | 'lg';
@@ -11,16 +14,16 @@ export const Logo: React.FC<LogoProps> = ({
   size = 'md',
   showChurchName = true,
 }) => {
-  const iconSizes = {
-    sm: 'w-9 h-9 rounded-lg',
-    md: 'w-11 h-11 rounded-xl',
-    lg: 'w-14 h-14 rounded-xl',
+  const imageHeights = {
+    sm: 'h-11',
+    md: 'h-14',
+    lg: 'h-20',
   };
 
-  const textSizes = {
-    sm: 'text-base',
-    md: 'text-xl',
-    lg: 'text-2xl',
+  const containerPadding = {
+    sm: 'px-2 py-1 rounded-lg',
+    md: 'px-2.5 py-1 rounded-xl',
+    lg: 'px-3.5 py-2 rounded-2xl',
   };
 
   const isLight = variant === 'light';
@@ -28,61 +31,43 @@ export const Logo: React.FC<LogoProps> = ({
   return (
     <div className="flex items-center gap-3 group select-none">
       <div
-        className={`${iconSizes[size]} flex items-center justify-center shrink-0 border transition-colors ${
+        className={`inline-flex items-center justify-center shrink-0 transition-colors ${
+          containerPadding[size]
+        } ${
           isLight
-            ? 'bg-[#FFFDF6] border-[#DCE4D3]/30 text-[#3F5135]'
-            : 'bg-[#3F5135] border-[#536B43]/40 text-[#FFFDF6]'
+            ? 'bg-[#FFFDF6] border border-[#DCE4D3]/35 shadow-sm'
+            : 'bg-white/90 border border-[#E9E2D0]/80 shadow-2xs'
         }`}
       >
-        <svg
-          viewBox="0 0 36 36"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className="w-3/5 h-3/5"
-          aria-hidden="true"
-        >
-          {/* Minimalist architectural vine V-stem and paired branching leaves */}
-          <path
-            d="M8.5 9.5C11.5 16.5 14.5 22.5 18 27.5C21.5 22.5 24.5 16.5 27.5 9.5"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M18 27.5V16.5"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-          />
-          <path
-            d="M18 16.5C18 13 20.8 10.5 24 10.5C24 13.8 21.5 16.5 18 16.5Z"
-            fill={isLight ? '#536B43' : '#DCE4D3'}
-          />
-          <path
-            d="M18 19.5C18 16 15.2 13.5 12 13.5C12 16.8 14.5 19.5 18 19.5Z"
-            fill={isLight ? '#879779' : '#879779'}
-          />
-        </svg>
+        <img
+          src={VINELINK_LOGO_SRC}
+          alt="VineLink — Connect · Engage · Grow"
+          className={`${imageHeights[size]} w-auto object-contain block`}
+        />
       </div>
-      <div className="flex flex-col leading-tight">
-        <span
-          className={`font-bold ${textSizes[size]} tracking-tight whitespace-nowrap ${
-            isLight ? 'text-white' : 'text-[#292D25]'
+
+      {showChurchName && (
+        <div
+          className={`flex flex-col leading-tight border-l pl-3 ${
+            isLight ? 'border-[#DCE4D3]/25' : 'border-[#E9E2D0]'
           }`}
         >
-          Vine<span className={isLight ? 'text-[#DCE4D3]' : 'text-[#536B43]'}>Link</span>
-        </span>
-        {showChurchName && (
           <span
-            className={`text-[10px] font-medium tracking-wide uppercase whitespace-nowrap ${
+            className={`text-[11px] font-bold tracking-wider uppercase whitespace-nowrap ${
+              isLight ? 'text-[#FFFDF6]' : 'text-[#292D25]'
+            }`}
+          >
+            RCCG True Vine
+          </span>
+          <span
+            className={`text-[10px] font-medium tracking-widest uppercase whitespace-nowrap ${
               isLight ? 'text-[#DCE4D3]/80' : 'text-[#74796D]'
             }`}
           >
-            RCCG True Vine Assembly
+            Assembly
           </span>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 };

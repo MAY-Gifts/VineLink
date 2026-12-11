@@ -16,6 +16,8 @@ import {
   classifyTermiiDlrStatus,
   extractDlrFailureReason,
   recomputeCampaignRollup,
+  normalizeTermiiHistoryList,
+  summarizeTermiiHistory,
   TermiiChannel,
 } from './termiiCore';
 
@@ -606,6 +608,7 @@ export async function handleApiRequest(
     'POST /audit/log',
     'POST /admin/invite',
     'GET /termii/balance',
+    'GET /termii/history',
     'GET /termii/sender-ids',
     'POST /termii/sender-ids/request',
     'POST /termii/send',
@@ -721,7 +724,7 @@ export async function handleApiRequest(
         auth: { persistSession: false, autoRefreshToken: false },
       });
       const appOrigin = resolveAppOrigin(request, env);
-      const redirectTo = appOrigin ? `${appOrigin}/login` : undefined;
+      const redirectTo = appOrigin ? `${appOrigin}/reset-password` : undefined;
 
       const { data, error } = await supabaseAdmin.auth.admin.inviteUserByEmail(email, {
         data: {
@@ -819,6 +822,66 @@ export async function handleApiRequest(
     } catch (err: any) {
       return jsonResponse(
         { configured: true, balance: null, error: err?.message || 'Failed to connect to Termii API.' },
+        500
+      );
+    }
+  }
+
+  // 6b. GET /api/termii/history (Authorized Admins: Super Admin & Communications Admin)
+  if (method === 'GET' && routePath === '/termii/history') {
+    if (admin.role !== 'super_admin' && admin.role !== 'communications_admin') {
+      return jsonResponse(
+        { success: false, error: 'Administrator privileges are required to view Termii transaction history.' },
+        403
+      );
+    }
+
+    const { apiKey, baseUrl } = getResolvedTermiiEnv(env);
+    if (!apiKey) {
+      return jsonResponse({
+        configured: false,
+        transactions: [],
+        summary: { totalTransactions: 0, totalSpent: 0, deliveredCount: 0, pendingCount: 0, failedCount: 0 },
+        error: 'Termii API key not configured in environment variables.',
+      });
+    }
+
+    const messageId = (url.searchParams.get('message_id') || '').trim();
+    const historyUrl = messageId
+      ? `${baseUrl}/api/sms/inbox?api_key=${encodeURIComponent(apiKey)}&message_id=${encodeURIComponent(messageId)}`
+      : `${baseUrl}/api/sms/inbox?api_key=${encodeURIComponent(apiKey)}`;
+
+    try {
+      const response = await fetch(historyUrl);
+      const data = await safeParseJsonResponse(response);
+
+      if (!response.ok) {
+        return jsonResponse(
+          {
+            configured: true,
+            transactions: [],
+            summary: { totalTransactions: 0, totalSpent: 0, deliveredCount: 0, pendingCount: 0, failedCount: 0 },
+            error: extractTermiiErrorMessage(data, 'Unable to retrieve transaction history from Termii.'),
+          },
+          response.status
+        );
+      }
+
+      const transactions = normalizeTermiiHistoryList(data);
+      const summary = summarizeTermiiHistory(transactions);
+      return jsonResponse({
+        configured: true,
+        transactions,
+        summary,
+      });
+    } catch (err: any) {
+      return jsonResponse(
+        {
+          configured: true,
+          transactions: [],
+          summary: { totalTransactions: 0, totalSpent: 0, deliveredCount: 0, pendingCount: 0, failedCount: 0 },
+          error: err?.message || 'Failed to retrieve transaction history from Termii.',
+        },
         500
       );
     }

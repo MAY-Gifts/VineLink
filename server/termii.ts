@@ -3,6 +3,7 @@ export {
   type TermiiChannel,
   type DlrOutcome,
   type TermiiSenderIdRecord,
+  type TermiiTransactionRecord,
   getTermiiBaseUrl,
   isTermiiSuccessPayload,
   extractTermiiErrorMessage,
@@ -10,6 +11,8 @@ export {
   classifyTermiiDlrStatus,
   extractDlrFailureReason,
   recomputeCampaignRollup,
+  normalizeTermiiHistoryList,
+  summarizeTermiiHistory,
 } from './termiiCore';
 
 export function verifyTermiiWebhookSignature(

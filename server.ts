@@ -21,6 +21,8 @@ import {
   extractDlrFailureReason,
   computeWebhookPayloadHash,
   recomputeCampaignRollup,
+  normalizeTermiiHistoryList,
+  summarizeTermiiHistory,
   TermiiChannel,
 } from './server/termii';
 import { verifyAdminProfileRow } from './server/auth';
@@ -348,7 +350,7 @@ async function startServer() {
       });
 
       const appOrigin = resolveServerAppOrigin(req);
-      const redirectTo = appOrigin ? `${appOrigin}/login` : undefined;
+      const redirectTo = appOrigin ? `${appOrigin}/reset-password` : undefined;
       const { data, error } = await supabaseAdmin.auth.admin.inviteUserByEmail(email, {
         data: {
           full_name: fullName,
@@ -461,6 +463,64 @@ async function startServer() {
         error: isTimeout
           ? 'Termii balance request timed out.'
           : error?.message || 'Failed to connect to Termii API.',
+      });
+    }
+  });
+
+  // Authorized Administrators: Fetch Termii SMS/Wallet History from /api/sms/inbox
+  app.get('/api/termii/history', requireAuthenticatedUser, async (req: AuthenticatedRequest, res) => {
+    if (req.authUserRole !== 'super_admin' && req.authUserRole !== 'communications_admin') {
+      return res.status(403).json({
+        success: false,
+        error: 'Administrator privileges are required to view Termii transaction history.',
+      });
+    }
+
+    const apiKey = (process.env.TERMII_API_KEY || '').trim();
+    if (!apiKey) {
+      return res.status(200).json({
+        configured: false,
+        transactions: [],
+        summary: { totalTransactions: 0, totalSpent: 0, deliveredCount: 0, pendingCount: 0, failedCount: 0 },
+        error: 'Termii API key not configured in environment variables.',
+      });
+    }
+
+    const baseUrl = getTermiiBaseUrl(process.env.TERMII_BASE_URL);
+    const messageId = typeof req.query?.message_id === 'string' ? req.query.message_id.trim() : '';
+    const historyUrl = messageId
+      ? `${baseUrl}/api/sms/inbox?api_key=${encodeURIComponent(apiKey)}&message_id=${encodeURIComponent(messageId)}`
+      : `${baseUrl}/api/sms/inbox?api_key=${encodeURIComponent(apiKey)}`;
+
+    try {
+      const response = await fetch(historyUrl, { signal: AbortSignal.timeout(15000) });
+      const data = await safeParseJson(response);
+
+      if (!response.ok) {
+        return res.status(response.status).json({
+          configured: true,
+          transactions: [],
+          summary: { totalTransactions: 0, totalSpent: 0, deliveredCount: 0, pendingCount: 0, failedCount: 0 },
+          error: extractTermiiErrorMessage(data, 'Unable to retrieve transaction history from Termii.'),
+        });
+      }
+
+      const transactions = normalizeTermiiHistoryList(data);
+      const summary = summarizeTermiiHistory(transactions);
+      return res.json({
+        configured: true,
+        transactions,
+        summary,
+      });
+    } catch (error: any) {
+      const isTimeout = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+      return res.status(isTimeout ? 504 : 500).json({
+        configured: true,
+        transactions: [],
+        summary: { totalTransactions: 0, totalSpent: 0, deliveredCount: 0, pendingCount: 0, failedCount: 0 },
+        error: isTimeout
+          ? 'Termii transaction history request timed out.'
+          : error?.message || 'Failed to retrieve transaction history from Termii.',
       });
     }
   });

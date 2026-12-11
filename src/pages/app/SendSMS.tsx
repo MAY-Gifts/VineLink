@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Send,
   Users,
@@ -337,14 +337,20 @@ export const SendSMS: React.FC = () => {
           </p>
         </div>
         {user && (
-          <div className="px-4 py-2 rounded-xl bg-[#FFFDF6] border border-[#E9E2D0] text-xs font-semibold text-[#74796D] tabular-nums">
-            Gateway Balance:{' '}
-            <strong className="text-[#292D25]">
-              {smsBalance !== null
-                ? `${smsBalance.toLocaleString()} ${balanceCurrency || 'NGN'}`
-                : 'Unavailable'}
-            </strong>
-          </div>
+          <Link
+            to="/app/wallet"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#FFFDF6] hover:bg-[#F8F5EB] border border-[#E9E2D0] text-xs font-semibold text-[#74796D] tabular-nums transition-colors"
+          >
+            <span>
+              Gateway Balance:{' '}
+              <strong className="text-[#292D25]">
+                {smsBalance !== null
+                  ? `${smsBalance.toLocaleString()} ${balanceCurrency || 'NGN'}`
+                  : 'Unavailable'}
+              </strong>
+            </span>
+            <span className="text-[#3F5135] underline">Recharge</span>
+          </Link>
         )}
       </div>
 

@@ -2,17 +2,34 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { Session } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { UserProfile } from '../types';
-import { verifyClientAdminProfile } from '../utils/auth';
+import { parseRecoveryUrlParams, verifyClientAdminProfile } from '../utils/auth';
 import { getAuthRedirectUrl } from '../utils/url';
+
+const RECOVERY_FLOW_STORAGE_KEY = 'vinelink_recovery_flow';
+
+interface CompleteCredentialSetupResult {
+  error: string | null;
+  canAccessDashboard: boolean;
+  notice?: string;
+}
 
 interface AuthContextType {
   user: UserProfile | null;
   session: Session | null;
+  recoverySession: Session | null;
+  isPasswordRecovery: boolean;
+  authUrlError: string | null;
+  clearAuthUrlError: () => void;
   loading: boolean;
   isSuperAdmin: boolean;
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<{ error: string | null }>;
+  completeCredentialSetup: (input: {
+    password: string;
+    fullName?: string;
+  }) => Promise<CompleteCredentialSetupResult>;
+  cancelPasswordRecovery: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
 
@@ -45,8 +62,24 @@ async function reportFailedSignIn(email: string, reason: string) {
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [session, setSession] = useState<Session | null>(null);
+  const [recoverySession, setRecoverySession] = useState<Session | null>(null);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const urlInfo = parseRecoveryUrlParams(window.location.search, window.location.hash);
+    if (urlInfo.isRecoveryOrInvite) {
+      sessionStorage.setItem(RECOVERY_FLOW_STORAGE_KEY, '1');
+      return true;
+    }
+    return sessionStorage.getItem(RECOVERY_FLOW_STORAGE_KEY) === '1';
+  });
+  const [authUrlError, setAuthUrlError] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return parseRecoveryUrlParams(window.location.search, window.location.hash).urlError;
+  });
   const [loading, setLoading] = useState<boolean>(true);
   const signingInRef = React.useRef<boolean>(false);
+
+  const clearAuthUrlError = () => setAuthUrlError(null);
 
   const loadProfileFromSession = async (
     activeSession: Session | null
@@ -101,37 +134,103 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     let isMounted = true;
+    const urlInfo =
+      typeof window !== 'undefined'
+        ? parseRecoveryUrlParams(window.location.search, window.location.hash)
+        : null;
 
-    const handleSession = async (candidateSession: Session | null) => {
+    if (urlInfo?.urlError) {
+      setAuthUrlError(urlInfo.urlError);
+      sessionStorage.removeItem(RECOVERY_FLOW_STORAGE_KEY);
+      setIsPasswordRecovery(false);
+    }
+
+    const handleSession = async (
+      candidateSession: Session | null,
+      eventName?: string
+    ) => {
       if (!isMounted) return;
+
+      const recoveryActive =
+        eventName === 'PASSWORD_RECOVERY' ||
+        Boolean(urlInfo?.isRecoveryOrInvite) ||
+        sessionStorage.getItem(RECOVERY_FLOW_STORAGE_KEY) === '1';
+
+      if (eventName === 'PASSWORD_RECOVERY' || urlInfo?.isRecoveryOrInvite) {
+        sessionStorage.setItem(RECOVERY_FLOW_STORAGE_KEY, '1');
+        setIsPasswordRecovery(true);
+      }
+
       if (!candidateSession) {
         setSession(null);
+        setRecoverySession(null);
         setUser(null);
         setLoading(false);
         return;
       }
 
+      if (recoveryActive) {
+        setRecoverySession(candidateSession);
+      }
+
       const loaded = await loadProfileFromSession(candidateSession);
       if (!isMounted) return;
       if (!loaded.profile) {
-        await supabase.auth.signOut();
-        if (!isMounted) return;
-        setSession(null);
-        setUser(null);
+        if (recoveryActive) {
+          // Allow user to finish setting credentials even if profile activation is pending
+          setSession(candidateSession);
+          setUser(null);
+        } else {
+          await supabase.auth.signOut();
+          if (!isMounted) return;
+          setSession(null);
+          setUser(null);
+        }
       } else {
         setSession(candidateSession);
       }
       setLoading(false);
     };
 
-    supabase.auth.getSession().then(({ data: { session: currentSession } }) => {
-      void handleSession(currentSession);
-    });
+    const initAuth = async () => {
+      if (urlInfo?.tokenHash && urlInfo?.otpType) {
+        try {
+          const { data, error } = await supabase.auth.verifyOtp({
+            token_hash: urlInfo.tokenHash,
+            type: urlInfo.otpType,
+          });
+          if (error && isMounted) {
+            setAuthUrlError(error.message);
+            sessionStorage.removeItem(RECOVERY_FLOW_STORAGE_KEY);
+            setIsPasswordRecovery(false);
+            setLoading(false);
+            return;
+          }
+          if (data?.session) {
+            await handleSession(data.session, 'PASSWORD_RECOVERY');
+            return;
+          }
+        } catch (err: any) {
+          if (isMounted) {
+            setAuthUrlError(err?.message || 'Unable to verify recovery link.');
+            setLoading(false);
+            return;
+          }
+        }
+      }
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      const {
+        data: { session: currentSession },
+      } = await supabase.auth.getSession();
+      await handleSession(currentSession);
+    };
+
+    void initAuth();
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (signingInRef.current) return;
       setTimeout(() => {
-        void handleSession(nextSession);
+        void handleSession(nextSession, event);
       }, 0);
     });
 
@@ -145,6 +244,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!isSupabaseConfigured) {
       return { error: 'Authentication service is not configured. Contact your system administrator.' };
     }
+
+    sessionStorage.removeItem(RECOVERY_FLOW_STORAGE_KEY);
+    setIsPasswordRecovery(false);
+    setRecoverySession(null);
 
     signingInRef.current = true;
     setLoading(true);
@@ -199,6 +302,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const signOut = async () => {
+    sessionStorage.removeItem(RECOVERY_FLOW_STORAGE_KEY);
+    setIsPasswordRecovery(false);
+    setRecoverySession(null);
     if (isSupabaseConfigured) {
       await supabase.auth.signOut();
     }
@@ -213,7 +319,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     try {
-      const redirectTo = getAuthRedirectUrl('/login');
+      const redirectTo = getAuthRedirectUrl('/reset-password');
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
         redirectTo,
       });
@@ -224,10 +330,138 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const completeCredentialSetup = async (input: {
+    password: string;
+    fullName?: string;
+  }): Promise<CompleteCredentialSetupResult> => {
+    if (!isSupabaseConfigured) {
+      return {
+        error: 'Authentication service is not configured.',
+        canAccessDashboard: false,
+      };
+    }
+
+    try {
+      const {
+        data: { session: activeSession },
+      } = await supabase.auth.getSession();
+
+      if (!activeSession) {
+        return {
+          error: 'Your recovery session has expired or is invalid. Please request a new reset link.',
+          canAccessDashboard: false,
+        };
+      }
+
+      const trimmedName = input.fullName?.trim();
+      const { data: updatedUserData, error: updateErr } = await supabase.auth.updateUser({
+        password: input.password,
+        ...(trimmedName ? { data: { full_name: trimmedName } } : {}),
+      });
+
+      if (updateErr) {
+        return { error: updateErr.message, canAccessDashboard: false };
+      }
+
+      if (trimmedName && updatedUserData?.user?.id) {
+        try {
+          await supabase
+            .from('profiles')
+            .update({ full_name: trimmedName, updated_at: new Date().toISOString() })
+            .eq('id', updatedUserData.user.id);
+        } catch {
+          // Non-fatal if profile update is restricted before activation
+        }
+      }
+
+      const {
+        data: { session: refreshedSession },
+      } = await supabase.auth.getSession();
+
+      const targetSession = refreshedSession || activeSession;
+      const loaded = await loadProfileFromSession(targetSession);
+
+      sessionStorage.removeItem(RECOVERY_FLOW_STORAGE_KEY);
+      setIsPasswordRecovery(false);
+      setRecoverySession(null);
+
+      if (!loaded.profile) {
+        await supabase.auth.signOut();
+        setSession(null);
+        setUser(null);
+        return {
+          error: null,
+          canAccessDashboard: false,
+          notice:
+            loaded.rejectionReason ||
+            'Your password has been updated, but your administrator profile requires activation by a Super Administrator.',
+        };
+      }
+
+      setSession(targetSession);
+
+      if (targetSession.access_token) {
+        try {
+          await fetch('/api/audit/log', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${targetSession.access_token}`,
+            },
+            body: JSON.stringify({
+              action: 'administrator_credentials_updated',
+              entityType: 'auth',
+              entityId: targetSession.user.id,
+              description: `${loaded.profile.fullName} updated dashboard credentials via recovery link`,
+              details: { role: loaded.profile.role },
+            }),
+          });
+        } catch {
+          // Non-fatal
+        }
+      }
+
+      return { error: null, canAccessDashboard: true };
+    } catch (err: any) {
+      return {
+        error: err?.message || 'Unable to update your credentials.',
+        canAccessDashboard: false,
+      };
+    }
+  };
+
+  const cancelPasswordRecovery = async () => {
+    sessionStorage.removeItem(RECOVERY_FLOW_STORAGE_KEY);
+    setIsPasswordRecovery(false);
+    setRecoverySession(null);
+    setAuthUrlError(null);
+    if (!user && isSupabaseConfigured) {
+      await supabase.auth.signOut();
+      setSession(null);
+    }
+  };
+
   const isSuperAdmin = user?.role === 'super_admin';
 
   return (
-    <AuthContext.Provider value={{ user, session, loading, isSuperAdmin, signIn, signOut, resetPassword, refreshProfile }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        session,
+        recoverySession,
+        isPasswordRecovery,
+        authUrlError,
+        clearAuthUrlError,
+        loading,
+        isSuperAdmin,
+        signIn,
+        signOut,
+        resetPassword,
+        completeCredentialSetup,
+        cancelPasswordRecovery,
+        refreshProfile,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

@@ -13,6 +13,7 @@ import {
   X,
   ChevronDown,
   Radio,
+  Wallet as WalletIcon,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
@@ -54,6 +55,7 @@ export const AppLayout: React.FC = () => {
     { name: 'Campaigns', path: '/app/campaigns', matchPaths: ['/app/campaigns'], icon: Megaphone },
     { name: 'Programmes & Events', path: '/app/programmes', matchPaths: ['/app/programmes'], icon: CalendarDays },
     { name: 'Reports', path: '/app/reports', matchPaths: ['/app/reports'], icon: BarChart3 },
+    { name: 'Wallet', path: '/app/wallet', matchPaths: ['/app/wallet', '/app/transactions'], icon: WalletIcon },
     { name: 'Administration', path: '/app/administration', matchPaths: ['/app/administration', '/app/settings'], icon: Shield },
   ];
 
@@ -141,13 +143,24 @@ export const AppLayout: React.FC = () => {
                 </span>
               )}
             </div>
-            <Link
-              to="/app/administration"
-              onClick={() => setSidebarOpen(false)}
-              className="block text-center text-xs font-medium text-[#DCE4D3] hover:text-white bg-[#536B43]/40 hover:bg-[#536B43]/70 py-1.5 rounded-lg border border-[#879779]/30 transition-colors"
-            >
-              Provider Settings
-            </Link>
+            <div className="flex items-center gap-2">
+              <Link
+                to="/app/wallet"
+                onClick={() => setSidebarOpen(false)}
+                className="flex-1 text-center text-xs font-medium text-white bg-[#536B43]/70 hover:bg-[#536B43] py-1.5 rounded-lg border border-[#879779]/30 transition-colors"
+              >
+                Wallet &amp; Top Up
+              </Link>
+              <Link
+                to="/app/administration"
+                onClick={() => setSidebarOpen(false)}
+                className="px-2.5 text-center text-xs font-medium text-[#DCE4D3] hover:text-white bg-[#536B43]/30 hover:bg-[#536B43]/60 py-1.5 rounded-lg border border-[#879779]/25 transition-colors"
+                title="Gateway Settings"
+                aria-label="Gateway Settings"
+              >
+                Settings
+              </Link>
+            </div>
           </div>
         )}
 

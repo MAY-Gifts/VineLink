@@ -69,7 +69,7 @@ export const ForgotPassword: React.FC = () => {
           <div className="space-y-2">
             <h1 className="text-3xl font-bold text-[#292D25] tracking-tight">Reset password</h1>
             <p className="text-sm text-[#74796D]">
-              Enter your administrator email and we will send a password reset link.
+              Enter your administrator email and we will send a recovery link so you can choose new dashboard credentials.
             </p>
           </div>
 
@@ -87,7 +87,7 @@ export const ForgotPassword: React.FC = () => {
               </div>
               <h2 className="text-lg font-bold text-emerald-900">Check your email</h2>
               <p className="text-sm text-emerald-800 leading-relaxed">
-                Password reset instructions have been sent to <strong className="font-semibold">{email}</strong>.
+                A recovery link has been sent to <strong className="font-semibold">{email}</strong>. Open the link to choose your new password and access the dashboard.
               </p>
               <div className="pt-2">
                 <Link

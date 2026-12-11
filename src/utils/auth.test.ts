@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { verifyClientAdminProfile } from './auth';
+import {
+  verifyClientAdminProfile,
+  parseRecoveryUrlParams,
+  validatePasswordCredentials,
+} from './auth';
 
 test('verifyClientAdminProfile rejects lookup errors fail-closed', () => {
   const res = verifyClientAdminProfile(
@@ -63,4 +67,28 @@ test('verifyClientAdminProfile authorizes active super_admin and communications_
     assert.equal(res.profile.fullName, 'Pastor John');
     assert.equal(res.profile.createdAt, '2026-01-10');
   }
+});
+
+test('parseRecoveryUrlParams detects recovery hash, token_hash OTP, and expired link errors', () => {
+  const hashRecovery = parseRecoveryUrlParams('', '#access_token=abc&refresh_token=def&type=recovery');
+  assert.equal(hashRecovery.isRecoveryOrInvite, true);
+  assert.equal(hashRecovery.flowType, 'recovery');
+  assert.equal(hashRecovery.urlError, null);
+
+  const otpRecovery = parseRecoveryUrlParams('?token_hash=th_123&type=invite', '');
+  assert.equal(otpRecovery.isRecoveryOrInvite, true);
+  assert.equal(otpRecovery.flowType, 'invite');
+  assert.equal(otpRecovery.tokenHash, 'th_123');
+  assert.equal(otpRecovery.otpType, 'invite');
+
+  const expiredLink = parseRecoveryUrlParams('', '#error=access_denied&error_description=Email+link+is+invalid+or+has+expired');
+  assert.equal(expiredLink.urlError, 'Email link is invalid or has expired');
+});
+
+test('validatePasswordCredentials enforces length, complexity, and matching confirmation', () => {
+  assert.equal(validatePasswordCredentials('short1', 'short1').valid, false);
+  assert.equal(validatePasswordCredentials('onlyletters', 'onlyletters').valid, false);
+  assert.equal(validatePasswordCredentials('12345678', '12345678').valid, false);
+  assert.equal(validatePasswordCredentials('VineLink2026', 'Mismatch2026').valid, false);
+  assert.equal(validatePasswordCredentials('VineLink2026', 'VineLink2026').valid, true);
 });

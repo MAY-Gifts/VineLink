@@ -200,3 +200,18 @@ export interface TermiiSenderId {
   company?: string;
   createdAt?: string;
 }
+
+export interface TermiiTransaction {
+  id: string;
+  messageId: string;
+  sender: string;
+  receiver: string;
+  message: string;
+  amount: number;
+  status: string;
+  normalizedStatus: 'delivered' | 'failed' | 'rejected' | 'pending' | 'unknown';
+  channel: string;
+  sendBy: string;
+  createdAt: string;
+}
+

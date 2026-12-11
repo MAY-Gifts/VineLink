@@ -13,6 +13,7 @@ import {
   ReportingPreferences,
   SmsProviderConfig,
   TermiiSenderId,
+  TermiiTransaction,
   UserProfile,
 } from '../types';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
@@ -136,6 +137,12 @@ interface AppContextType {
   senderIdsError: string | null;
   senderIdsLoaded: boolean;
   refreshSenderIds: () => Promise<void>;
+
+  termiiHistory: TermiiTransaction[];
+  historyLoading: boolean;
+  historyError: string | null;
+  refreshHistory: () => Promise<void>;
+  logRechargeNotice: (input: { amount: number; reference: string; notes?: string }) => Promise<{ success: boolean; error?: string }>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -193,6 +200,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [senderIdsLoading, setSenderIdsLoading] = useState<boolean>(false);
   const [senderIdsError, setSenderIdsError] = useState<string | null>(null);
   const [senderIdsLoaded, setSenderIdsLoaded] = useState<boolean>(false);
+
+  const [termiiHistory, setTermiiHistory] = useState<TermiiTransaction[]>([]);
+  const [historyLoading, setHistoryLoading] = useState<boolean>(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
 
   const getAuthHeaders = useCallback((): Record<string, string> => {
     if (!session?.access_token) return {};
@@ -339,6 +350,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSenderIdsLoaded(false);
     } finally {
       setSenderIdsLoading(false);
+    }
+  }, [user, session?.access_token, getAuthHeaders]);
+
+  const fetchTermiiHistory = useCallback(async () => {
+    if (!user || !session?.access_token || (user.role !== 'super_admin' && user.role !== 'communications_admin')) {
+      setTermiiHistory([]);
+      setHistoryError(null);
+      return;
+    }
+    setHistoryLoading(true);
+    setHistoryError(null);
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      const res = await fetch('/api/termii/history', {
+        headers: getAuthHeaders(),
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.transactions)) {
+        setTermiiHistory(data.transactions);
+        setHistoryError(data.configured === false ? data.error || null : null);
+      } else {
+        setTermiiHistory([]);
+        setHistoryError(data.error || 'Unable to retrieve transaction history from Termii.');
+      }
+    } catch (err: any) {
+      setTermiiHistory([]);
+      setHistoryError(
+        err?.name === 'AbortError'
+          ? 'Termii history request timed out'
+          : err?.message || 'Unable to retrieve transaction history from Termii.'
+      );
+    } finally {
+      setHistoryLoading(false);
     }
   }, [user, session?.access_token, getAuthHeaders]);
 
@@ -551,7 +598,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     fetchTermiiBalance();
     fetchSenderIds();
-  }, [fetchTermiiBalance, fetchSenderIds]);
+    fetchTermiiHistory();
+  }, [fetchTermiiBalance, fetchSenderIds, fetchTermiiHistory]);
 
   const addContact: AppContextType['addContact'] = async (contactData) => {
     if (!isSupabaseConfigured || !user) {
@@ -1502,6 +1550,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const logRechargeNotice: AppContextType['logRechargeNotice'] = async ({ amount, reference, notes }) => {
+    if (!user || !session?.access_token) {
+      return { success: false, error: 'Authentication session unavailable.' };
+    }
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return { success: false, error: 'Please enter a valid transfer amount greater than 0.' };
+    }
+
+    await logAuditEvent(
+      'wallet_recharge_transfer_logged',
+      'wallet',
+      reference.trim() || '6831631042',
+      {
+        amount,
+        currency: balanceCurrency || 'NGN',
+        bank_name: 'Wema Bank',
+        account_number: '6831631042',
+        account_name: 'MFY / Termii Inc-OGH',
+        reference: reference.trim(),
+        notes: notes?.trim() || '',
+      },
+      `Logged Wema Bank wallet transfer of ${amount.toLocaleString()} ${balanceCurrency || 'NGN'}${reference.trim() ? ` (Ref: ${reference.trim()})` : ''}`
+    );
+
+    await Promise.all([fetchTermiiBalance(), fetchTermiiHistory()]);
+    return { success: true };
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -1545,6 +1621,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         senderIdsError,
         senderIdsLoaded,
         refreshSenderIds: fetchSenderIds,
+        termiiHistory,
+        historyLoading,
+        historyError,
+        refreshHistory: fetchTermiiHistory,
+        logRechargeNotice,
       }}
     >
       {children}

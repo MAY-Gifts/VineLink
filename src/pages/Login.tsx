@@ -12,13 +12,14 @@ export const Login: React.FC = () => {
   const [successMsg, setSuccessMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const { signIn } = useAuth();
+  const { signIn, authUrlError, clearAuthUrlError } = useAuth();
   const navigate = useNavigate();
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     setSuccessMsg('');
+    clearAuthUrlError();
 
     if (!email || !password) {
       setErrorMsg('Please enter both your email address and password.');
@@ -96,10 +97,10 @@ export const Login: React.FC = () => {
             </p>
           </div>
 
-          {errorMsg && (
+          {(errorMsg || authUrlError) && (
             <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-3">
               <AlertCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
-              <span>{errorMsg}</span>
+              <span>{errorMsg || authUrlError}</span>
             </div>
           )}
 

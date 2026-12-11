@@ -182,3 +182,91 @@ export function recomputeCampaignRollup(input: {
     status,
   };
 }
+
+export interface TermiiTransactionRecord {
+  id: string;
+  messageId: string;
+  sender: string;
+  receiver: string;
+  message: string;
+  amount: number;
+  status: string;
+  normalizedStatus: DlrOutcome;
+  channel: string;
+  sendBy: string;
+  createdAt: string;
+}
+
+/**
+ * Normalizes Termii's /api/sms/inbox history response (array or paginated wrapper)
+ * into deterministic transaction records ordered newest-first.
+ */
+export function normalizeTermiiHistoryList(data: any): TermiiTransactionRecord[] {
+  const rows = Array.isArray(data)
+    ? data
+    : Array.isArray(data?.data)
+      ? data.data
+      : Array.isArray(data?.content)
+        ? data.content
+        : Array.isArray(data?.history)
+          ? data.history
+          : [];
+
+  return rows
+    .filter((item: any) => item && typeof item === 'object')
+    .map((item: any, idx: number): TermiiTransactionRecord => {
+      const messageId = String(item.message_id || item.message_id_str || item.id || '').trim();
+      const rawStatus = String(item.status || 'Unknown').trim();
+      const createdAt = String(item.created_at || item.date_created || '').trim();
+      const parsedAmount = Number(item.amount ?? 0);
+
+      return {
+        id: messageId || `termii-row-${idx}-${createdAt || 'na'}`,
+        messageId,
+        sender: String(item.sender || item.from || '').trim(),
+        receiver: String(item.receiver || item.to || '').trim(),
+        message: String(item.message || item.sms || '').trim(),
+        amount: Number.isFinite(parsedAmount) ? parsedAmount : 0,
+        status: rawStatus,
+        normalizedStatus: classifyTermiiDlrStatus(rawStatus),
+        channel: String(item.sms_type || item.channel || 'generic').trim(),
+        sendBy: String(item.send_by || 'api').trim(),
+        createdAt,
+      };
+    })
+    .sort((a: TermiiTransactionRecord, b: TermiiTransactionRecord) => {
+      if (!a.createdAt && !b.createdAt) return 0;
+      if (!a.createdAt) return 1;
+      if (!b.createdAt) return -1;
+      return b.createdAt.localeCompare(a.createdAt);
+    });
+}
+
+export function summarizeTermiiHistory(records: TermiiTransactionRecord[]): {
+  totalTransactions: number;
+  totalSpent: number;
+  deliveredCount: number;
+  pendingCount: number;
+  failedCount: number;
+} {
+  let totalSpent = 0;
+  let deliveredCount = 0;
+  let pendingCount = 0;
+  let failedCount = 0;
+
+  for (const r of records) {
+    totalSpent += Number.isFinite(r.amount) ? r.amount : 0;
+    if (r.normalizedStatus === 'delivered') deliveredCount += 1;
+    else if (r.normalizedStatus === 'failed' || r.normalizedStatus === 'rejected') failedCount += 1;
+    else pendingCount += 1;
+  }
+
+  return {
+    totalTransactions: records.length,
+    totalSpent: Number(totalSpent.toFixed(2)),
+    deliveredCount,
+    pendingCount,
+    failedCount,
+  };
+}
+

@@ -20,6 +20,8 @@ import {
   summarizeTermiiHistory,
   TermiiChannel,
 } from './termiiCore';
+import { validateScheduledTime, runScheduledMessagesProcessor } from './scheduler';
+
 
 export interface ApiEnv {
   APP_URL?: string;
@@ -604,6 +606,12 @@ export async function handleApiRequest(
     return jsonResponse({ received: true, messageId: messageId || null, outcome }, 200);
   }
 
+  // 10. POST /api/scheduled/run (automated background processor runner)
+  if (method === 'POST' && routePath === '/scheduled/run') {
+    const result = await runScheduledMessagesProcessor(env);
+    return jsonResponse({ success: true, ...result }, 200);
+  }
+
   const KNOWN_PROTECTED_ROUTES = [
     'POST /audit/log',
     'POST /admin/invite',
@@ -612,10 +620,15 @@ export async function handleApiRequest(
     'GET /termii/sender-ids',
     'POST /termii/sender-ids/request',
     'POST /termii/send',
+    'GET /scheduled-messages',
+    'POST /scheduled-messages',
   ];
 
+  const isScheduledMessageDynamic =
+    effectiveRouteParts[0] === 'scheduled-messages' && effectiveRouteParts.length >= 2;
+
   const routeSignature = `${method} ${routePath}`;
-  if (!KNOWN_PROTECTED_ROUTES.includes(routeSignature)) {
+  if (!KNOWN_PROTECTED_ROUTES.includes(routeSignature) && !isScheduledMessageDynamic) {
     return jsonResponse({ success: false, error: 'API endpoint not found.' }, 404);
   }
 
@@ -623,6 +636,168 @@ export async function handleApiRequest(
   const authResult = await authenticateAdmin(request, env);
   if (!authResult.ok) return authResult.response;
   const admin = authResult.admin;
+
+  const { url: supaUrl, anonKey, serviceRoleKey } = getResolvedSupabaseEnv(env);
+  const supabaseClient = serviceRoleKey
+    ? createClient(supaUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } })
+    : createClient(supaUrl, anonKey, {
+        global: { headers: { Authorization: `Bearer ${admin.token}` } },
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+
+  // Scheduled Messages CRUD & Actions
+  if (effectiveRouteParts[0] === 'scheduled-messages') {
+    const msgId = effectiveRouteParts[1];
+    const action = effectiveRouteParts[2];
+
+    if (!msgId && method === 'GET') {
+      const { data, error } = await supabaseClient
+        .from('scheduled_messages')
+        .select('*, scheduled_message_recipients(*)')
+        .order('scheduled_at', { ascending: false });
+
+      if (error) return jsonResponse({ success: false, error: error.message }, 500);
+      return jsonResponse({ success: true, messages: data || [] }, 200);
+    }
+
+    if (!msgId && method === 'POST') {
+      const parsed = await parseJsonRequestBody(request);
+      if (!parsed.ok) return jsonResponse({ success: false, error: 'Malformed JSON request body.' }, 400);
+
+      const body = parsed.data || {};
+      const title = String(body.title || 'Scheduled Announcement').trim();
+      const messageBody = String(body.messageBody || '').trim();
+      const senderId = String(body.senderId || 'rccgtva').trim();
+      const channel: TermiiChannel = body.channel === 'dnd' ? 'dnd' : 'generic';
+      const scheduledAt = String(body.scheduledAt || '');
+      const timezone = String(body.timezone || 'Africa/Lagos');
+      const rawRecipients = Array.isArray(body.recipients) ? body.recipients : [];
+
+      if (!messageBody) return jsonResponse({ success: false, error: 'Message body is required.' }, 400);
+      const timeCheck = validateScheduledTime(scheduledAt, timezone);
+      if (!timeCheck.valid) return jsonResponse({ success: false, error: timeCheck.error }, 400);
+
+      if (rawRecipients.length === 0) {
+        return jsonResponse({ success: false, error: 'At least one recipient is required.' }, 400);
+      }
+
+      const { data: newMsg, error: msgErr } = await supabaseClient
+        .from('scheduled_messages')
+        .insert({
+          user_id: admin.userId,
+          created_by: admin.userId,
+          title,
+          message_body: messageBody,
+          sender_id: senderId,
+          channel,
+          scheduled_at: scheduledAt,
+          timezone,
+          status: 'scheduled',
+          recipient_count: rawRecipients.length,
+        })
+        .select()
+        .single();
+
+      if (msgErr || !newMsg) {
+        return jsonResponse({ success: false, error: msgErr?.message || 'Failed to create scheduled message.' }, 500);
+      }
+
+      const recipientRows = rawRecipients.map((r: any) => ({
+        scheduled_message_id: newMsg.id,
+        contact_id: r.contactId || null,
+        recipient_name: r.recipientName || '',
+        phone: r.phone,
+        status: 'pending',
+      }));
+
+      await supabaseClient.from('scheduled_message_recipients').insert(recipientRows);
+
+      try {
+        await supabaseClient.from('audit_logs').insert({
+          actor_id: admin.userId,
+          actor_email: admin.email,
+          actor_name: admin.fullName,
+          action: 'message_scheduled',
+          entity_type: 'scheduled_message',
+          entity_id: newMsg.id,
+          description: `Scheduled SMS message "${title}" for ${scheduledAt} (${timezone}) to ${rawRecipients.length} recipients.`,
+          details: { title, scheduled_at: scheduledAt, recipient_count: rawRecipients.length },
+        });
+      } catch {}
+
+      return jsonResponse({ success: true, message: newMsg }, 201);
+    }
+
+    if (msgId && action === 'cancel' && method === 'POST') {
+      const { data: existing } = await supabaseClient
+        .from('scheduled_messages')
+        .select('*')
+        .eq('id', msgId)
+        .single();
+
+      if (!existing) return jsonResponse({ success: false, error: 'Scheduled message not found.' }, 404);
+      if (['processing', 'sent', 'completed'].includes(existing.status)) {
+        return jsonResponse({ success: false, error: 'Cannot cancel a message that is already processing or sent.' }, 400);
+      }
+
+      const { data: updated, error: upErr } = await supabaseClient
+        .from('scheduled_messages')
+        .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+        .eq('id', msgId)
+        .select()
+        .single();
+
+      if (upErr) return jsonResponse({ success: false, error: upErr.message }, 500);
+
+      try {
+        await supabaseClient.from('audit_logs').insert({
+          actor_id: admin.userId,
+          actor_email: admin.email,
+          actor_name: admin.fullName,
+          action: 'message_cancelled',
+          entity_type: 'scheduled_message',
+          entity_id: msgId,
+          description: `Cancelled scheduled message: ${existing.title}`,
+        });
+      } catch {}
+
+      return jsonResponse({ success: true, message: updated }, 200);
+    }
+
+    if (msgId && action === 'retry' && method === 'POST') {
+      const { data: existing } = await supabaseClient
+        .from('scheduled_messages')
+        .select('*')
+        .eq('id', msgId)
+        .single();
+
+      if (!existing) return jsonResponse({ success: false, error: 'Scheduled message not found.' }, 404);
+
+      const { data: updated, error: upErr } = await supabaseClient
+        .from('scheduled_messages')
+        .update({ status: 'scheduled', last_error: null, updated_at: new Date().toISOString() })
+        .eq('id', msgId)
+        .select()
+        .single();
+
+      if (upErr) return jsonResponse({ success: false, error: upErr.message }, 500);
+
+      try {
+        await supabaseClient.from('audit_logs').insert({
+          actor_id: admin.userId,
+          actor_email: admin.email,
+          actor_name: admin.fullName,
+          action: 'message_rescheduled',
+          entity_type: 'scheduled_message',
+          entity_id: msgId,
+          description: `Reset failed scheduled message for retry: ${existing.title}`,
+        });
+      } catch {}
+
+      return jsonResponse({ success: true, message: updated }, 200);
+    }
+  }
+
 
   // 4. POST /api/audit/log
   if (method === 'POST' && routePath === '/audit/log') {

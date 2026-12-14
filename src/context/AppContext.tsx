@@ -11,6 +11,7 @@ import {
   Programme,
   ProgrammeStatus,
   ReportingPreferences,
+  ScheduledMessage,
   SmsProviderConfig,
   TermiiSenderId,
   TermiiTransaction,
@@ -112,6 +113,18 @@ interface AppContextType {
 
   createCampaign: (campaign: CreateCampaignInput) => Promise<{ success: boolean; error?: string; providerResponse?: unknown }>;
   fetchCampaignRecipients: (campaignId: string) => Promise<CampaignRecipient[]>;
+  scheduledMessages: ScheduledMessage[];
+  createScheduledMessage: (input: {
+    title: string;
+    messageBody: string;
+    senderId: string;
+    channel: 'generic' | 'dnd';
+    scheduledAt: string;
+    timezone: string;
+    recipients: Array<{ contactId?: string; recipientName?: string; phone: string }>;
+  }) => Promise<{ success: boolean; error?: string }>;
+  cancelScheduledMessage: (id: string) => Promise<{ success: boolean; error?: string }>;
+  retryScheduledMessage: (id: string) => Promise<{ success: boolean; error?: string }>;
 
   updateChurchSettings: (updates: Partial<ChurchSettings>) => Promise<{ success: boolean; error?: string }>;
   updateSmsProviderConfig: (updates: Partial<SmsProviderConfig>) => Promise<{ success: boolean; error?: string }>;
@@ -204,11 +217,126 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [termiiHistory, setTermiiHistory] = useState<TermiiTransaction[]>([]);
   const [historyLoading, setHistoryLoading] = useState<boolean>(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const [scheduledMessages, setScheduledMessages] = useState<ScheduledMessage[]>([]);
 
   const getAuthHeaders = useCallback((): Record<string, string> => {
     if (!session?.access_token) return {};
     return { Authorization: `Bearer ${session.access_token}` };
   }, [session?.access_token]);
+
+  const fetchScheduledMessages = useCallback(async () => {
+    if (!user || !session?.access_token) {
+      setScheduledMessages([]);
+      return;
+    }
+    try {
+      const res = await fetch('/api/scheduled-messages', {
+        headers: getAuthHeaders(),
+      });
+      const data = await res.json();
+      if (res.ok && data.success && Array.isArray(data.messages)) {
+        const mapped: ScheduledMessage[] = data.messages.map((m: any) => ({
+          id: m.id,
+          userId: m.user_id,
+          createdBy: m.created_by,
+          updatedBy: m.updated_by,
+          title: m.title,
+          messageBody: m.message_body,
+          senderId: m.sender_id,
+          channel: m.channel,
+          scheduledAt: m.scheduled_at,
+          timezone: m.timezone,
+          status: m.status,
+          recipientCount: m.recipient_count,
+          processedAt: m.processed_at,
+          completedAt: m.completed_at,
+          lastError: m.last_error,
+          createdAt: m.created_at,
+          updatedAt: m.updated_at,
+          recipients: Array.isArray(m.scheduled_message_recipients)
+            ? m.scheduled_message_recipients.map((r: any) => ({
+                id: r.id,
+                scheduledMessageId: r.scheduled_message_id,
+                contactId: r.contact_id,
+                recipientName: r.recipient_name,
+                phone: r.phone,
+                status: r.status,
+                providerMessageId: r.provider_message_id,
+                errorMessage: r.error_message,
+                sentAt: r.sent_at,
+                deliveredAt: r.delivered_at,
+                createdAt: r.created_at,
+                updatedAt: r.updated_at,
+              }))
+            : [],
+        }));
+        setScheduledMessages(mapped);
+      }
+    } catch {
+      // Non-fatal
+    }
+  }, [user, session?.access_token, getAuthHeaders]);
+
+  const createScheduledMessage: AppContextType['createScheduledMessage'] = async input => {
+    if (!user || !session?.access_token) {
+      return { success: false, error: 'Authentication session required.' };
+    }
+    try {
+      const res = await fetch('/api/scheduled-messages', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(input),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        await fetchScheduledMessages();
+        return { success: true };
+      }
+      return { success: false, error: data.error || 'Failed to schedule message.' };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Failed to schedule message.' };
+    }
+  };
+
+  const cancelScheduledMessage: AppContextType['cancelScheduledMessage'] = async id => {
+    if (!user || !session?.access_token) {
+      return { success: false, error: 'Authentication session required.' };
+    }
+    try {
+      const res = await fetch(`/api/scheduled-messages/${id}/cancel`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        await fetchScheduledMessages();
+        return { success: true };
+      }
+      return { success: false, error: data.error || 'Failed to cancel message.' };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Failed to cancel message.' };
+    }
+  };
+
+  const retryScheduledMessage: AppContextType['retryScheduledMessage'] = async id => {
+    if (!user || !session?.access_token) {
+      return { success: false, error: 'Authentication session required.' };
+    }
+    try {
+      const res = await fetch(`/api/scheduled-messages/${id}/retry`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        await fetchScheduledMessages();
+        return { success: true };
+      }
+      return { success: false, error: data.error || 'Failed to retry message.' };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Failed to retry message.' };
+    }
+  };
 
   const logAuditEvent = useCallback(
     async (
@@ -395,6 +523,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setGroups([]);
       setProgrammes([]);
       setCampaigns([]);
+      setScheduledMessages([]);
       setAdministrators([]);
       setChurchSettings(null);
       setSmsProviderConfig(null);
@@ -409,6 +538,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setDataError(null);
 
     try {
+      await fetchScheduledMessages();
+
       const isSuperAdminUser = user.role === 'super_admin';
       const [
         contactsRes,
@@ -1626,6 +1757,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         historyError,
         refreshHistory: fetchTermiiHistory,
         logRechargeNotice,
+        scheduledMessages,
+        createScheduledMessage,
+        cancelScheduledMessage,
+        retryScheduledMessage,
       }}
     >
       {children}

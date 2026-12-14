@@ -14,6 +14,7 @@ import {
   ChevronDown,
   Radio,
   Wallet as WalletIcon,
+  Clock,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
@@ -52,6 +53,7 @@ export const AppLayout: React.FC = () => {
     { name: 'Overview', path: '/app', matchPaths: ['/app'], icon: LayoutDashboard },
     { name: 'Church Directory', path: '/app/contacts', matchPaths: ['/app/contacts', '/app/contact-groups'], icon: Users },
     { name: 'Messaging', path: '/app/send', matchPaths: ['/app/send'], icon: Send },
+    { name: 'Scheduled Messages', path: '/app/scheduled', matchPaths: ['/app/scheduled'], icon: Clock },
     { name: 'Campaigns', path: '/app/campaigns', matchPaths: ['/app/campaigns'], icon: Megaphone },
     { name: 'Programmes & Events', path: '/app/programmes', matchPaths: ['/app/programmes'], icon: CalendarDays },
     { name: 'Reports', path: '/app/reports', matchPaths: ['/app/reports'], icon: BarChart3 },

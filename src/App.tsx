@@ -24,6 +24,7 @@ import { ContactGroups } from './pages/app/ContactGroups';
 import { Programmes } from './pages/app/Programmes';
 import { Reports } from './pages/app/Reports';
 import { Wallet } from './pages/app/Wallet';
+import { ScheduledMessages } from './pages/app/ScheduledMessages';
 import { Administration } from './pages/app/Administration';
 import { Settings } from './pages/app/Settings';
 
@@ -72,6 +73,7 @@ export default function App() {
                 <Route path="programmes" element={<Programmes />} />
                 <Route path="reports" element={<Reports />} />
                 <Route path="wallet" element={<Wallet />} />
+                <Route path="scheduled" element={<ScheduledMessages />} />
                 <Route path="administration" element={<Administration />} />
                 <Route path="settings" element={<Settings />} />
                 <Route path="transactions" element={<Navigate to="/app/wallet" replace />} />

@@ -557,3 +557,57 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+-- ============================================================================
+-- 13. Scheduled Messages & Recipients Tables
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.scheduled_messages (
+    id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+    user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE NOT NULL,
+    created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    updated_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    message_body TEXT NOT NULL,
+    sender_id TEXT NOT NULL DEFAULT 'rccgtva',
+    channel TEXT DEFAULT 'generic' CHECK (channel IN ('generic', 'dnd')),
+    scheduled_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    timezone TEXT DEFAULT 'Africa/Lagos',
+    status TEXT DEFAULT 'scheduled' CHECK (status IN ('draft', 'scheduled', 'processing', 'sent', 'partially_sent', 'failed', 'cancelled')),
+    recipient_count INTEGER NOT NULL DEFAULT 0,
+    processed_at TIMESTAMP WITH TIME ZONE,
+    completed_at TIMESTAMP WITH TIME ZONE,
+    last_error TEXT DEFAULT '',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS public.scheduled_message_recipients (
+    id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+    scheduled_message_id UUID REFERENCES public.scheduled_messages(id) ON DELETE CASCADE NOT NULL,
+    contact_id UUID REFERENCES public.contacts(id) ON DELETE SET NULL,
+    recipient_name TEXT DEFAULT '',
+    phone TEXT NOT NULL,
+    status TEXT DEFAULT 'pending' CHECK (status IN ('pending', 'submitted', 'delivered', 'failed', 'rejected', 'unknown')),
+    provider_message_id TEXT,
+    error_message TEXT DEFAULT '',
+    sent_at TIMESTAMP WITH TIME ZONE,
+    delivered_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_scheduled_messages_scheduled_at ON public.scheduled_messages(scheduled_at, status);
+CREATE INDEX IF NOT EXISTS idx_scheduled_messages_user_id ON public.scheduled_messages(user_id);
+CREATE INDEX IF NOT EXISTS idx_scheduled_message_recipients_msg_id ON public.scheduled_message_recipients(scheduled_message_id);
+
+ALTER TABLE public.scheduled_messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.scheduled_message_recipients ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Active admins can manage scheduled messages" ON public.scheduled_messages;
+CREATE POLICY "Active admins can manage scheduled messages" ON public.scheduled_messages
+    FOR ALL USING (public.is_active_admin()) WITH CHECK (public.is_active_admin());
+
+DROP POLICY IF EXISTS "Active admins can manage scheduled message recipients" ON public.scheduled_message_recipients;
+CREATE POLICY "Active admins can manage scheduled message recipients" ON public.scheduled_message_recipients
+    FOR ALL USING (public.is_active_admin()) WITH CHECK (public.is_active_admin());
+

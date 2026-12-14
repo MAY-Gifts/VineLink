@@ -46,6 +46,7 @@ export const SendSMS: React.FC = () => {
     senderIdsLoaded,
     senderIdsError,
     createCampaign,
+    createScheduledMessage,
   } = useApp();
   const navigate = useNavigate();
   const location = useLocation();
@@ -109,6 +110,14 @@ export const SendSMS: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const [deliveryMode, setDeliveryMode] = useState<'immediate' | 'scheduled'>('immediate');
+  const [scheduledDate, setScheduledDate] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return d.toISOString().split('T')[0];
+  });
+  const [scheduledTime, setScheduledTime] = useState<string>('09:00');
+  const [timezone, setTimezone] = useState<string>('Africa/Lagos');
 
   const defaultCountryCode = user?.defaultCountryCode || '+234';
 
@@ -298,6 +307,36 @@ export const SendSMS: React.FC = () => {
     if (isSending) return;
     setIsSending(true);
     setErrorMsg('');
+
+    if (deliveryMode === 'scheduled') {
+      const scheduledAtIso = new Date(`${scheduledDate}T${scheduledTime}:00`).toISOString();
+      const result = await createScheduledMessage({
+        title: campaignName.trim() || 'Scheduled Announcement',
+        messageBody: message,
+        senderId: senderId.trim(),
+        channel,
+        scheduledAt: scheduledAtIso,
+        timezone,
+        recipients: recipientResolution.eligible.map(r => ({
+          contactId: r.contactId,
+          recipientName: r.name,
+          phone: r.phone,
+        })),
+      });
+
+      setIsSending(false);
+      setShowConfirmModal(false);
+
+      if (result.success) {
+        setSuccessMsg('SMS announcement scheduled successfully.');
+        setTimeout(() => {
+          navigate('/app/scheduled');
+        }, 1200);
+      } else {
+        setErrorMsg(result.error || 'Failed to schedule message.');
+      }
+      return;
+    }
 
     const result = await createCampaign({
       name: campaignName.trim(),
@@ -745,11 +784,97 @@ export const SendSMS: React.FC = () => {
             )}
           </div>
 
-          {/* 3. Message Body */}
+          {/* Delivery Timing Options */}
+          <div className="bg-[#FFFDF6] rounded-2xl border border-[#E9E2D0] p-6 space-y-5">
+            <div className="border-b border-[#E9E2D0] pb-3">
+              <h3 className="text-base font-bold text-[#292D25]">3. Delivery Timing</h3>
+              <p className="text-xs text-[#74796D] mt-0.5">Choose whether to dispatch immediately or schedule for a future date and time.</p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <label
+                className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${
+                  deliveryMode === 'immediate'
+                    ? 'bg-[#3F5135]/10 border-[#3F5135]'
+                    : 'bg-[#F8F5EB]/60 border-[#E9E2D0] hover:bg-[#F8F5EB]'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="deliveryMode"
+                  value="immediate"
+                  checked={deliveryMode === 'immediate'}
+                  onChange={() => setDeliveryMode('immediate')}
+                  className="mt-0.5 text-[#3F5135] focus:ring-[#3F5135]"
+                />
+                <div>
+                  <p className="text-sm font-bold text-[#292D25]">Send Immediately</p>
+                  <p className="text-xs text-[#74796D] mt-0.5">Submit announcement to Termii gateway right away.</p>
+                </div>
+              </label>
+
+              <label
+                className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${
+                  deliveryMode === 'scheduled'
+                    ? 'bg-[#3F5135]/10 border-[#3F5135]'
+                    : 'bg-[#F8F5EB]/60 border-[#E9E2D0] hover:bg-[#F8F5EB]'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="deliveryMode"
+                  value="scheduled"
+                  checked={deliveryMode === 'scheduled'}
+                  onChange={() => setDeliveryMode('scheduled')}
+                  className="mt-0.5 text-[#3F5135] focus:ring-[#3F5135]"
+                />
+                <div>
+                  <p className="text-sm font-bold text-[#292D25]">Schedule for Later</p>
+                  <p className="text-xs text-[#74796D] mt-0.5">Automated background execution at a future date and time.</p>
+                </div>
+              </label>
+            </div>
+
+            {deliveryMode === 'scheduled' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-[#E9E2D0]">
+                <div>
+                  <label className="block text-xs font-semibold text-[#292D25] mb-1.5">Scheduled Date</label>
+                  <input
+                    type="date"
+                    value={scheduledDate}
+                    onChange={e => setScheduledDate(e.target.value)}
+                    className="w-full p-3 rounded-xl border border-[#E9E2D0] bg-[#F8F5EB] text-sm text-[#292D25] focus:border-[#3F5135] outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#292D25] mb-1.5">Scheduled Time</label>
+                  <input
+                    type="time"
+                    value={scheduledTime}
+                    onChange={e => setScheduledTime(e.target.value)}
+                    className="w-full p-3 rounded-xl border border-[#E9E2D0] bg-[#F8F5EB] text-sm text-[#292D25] focus:border-[#3F5135] outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#292D25] mb-1.5">Time Zone</label>
+                  <select
+                    value={timezone}
+                    onChange={e => setTimezone(e.target.value)}
+                    className="w-full p-3 rounded-xl border border-[#E9E2D0] bg-[#F8F5EB] text-sm text-[#292D25] focus:border-[#3F5135] outline-none font-medium"
+                  >
+                    <option value="Africa/Lagos">Africa/Lagos (GMT+1)</option>
+                    <option value="UTC">UTC</option>
+                  </select>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 4. Message Body */}
           <div className="bg-[#FFFDF6] rounded-2xl border border-[#E9E2D0] p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-[#E9E2D0] pb-3">
               <label htmlFor="sms-message-input" className="text-base font-bold text-[#292D25]">
-                3. Message Content
+                4. Message Content
               </label>
               <div className="text-xs font-semibold text-[#536B43] tabular-nums">
                 {smsMetrics.charCount} chars · {smsMetrics.segments} segment(s) · {smsMetrics.encoding}

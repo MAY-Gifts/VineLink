@@ -215,3 +215,57 @@ export interface TermiiTransaction {
   createdAt: string;
 }
 
+export type ScheduledMessageStatus =
+  | 'draft'
+  | 'scheduled'
+  | 'processing'
+  | 'sent'
+  | 'partially_sent'
+  | 'failed'
+  | 'cancelled';
+
+export type ScheduledMessageRecipientStatus =
+  | 'pending'
+  | 'submitted'
+  | 'delivered'
+  | 'failed'
+  | 'rejected'
+  | 'unknown';
+
+export interface ScheduledMessageRecipient {
+  id: string;
+  scheduledMessageId: string;
+  contactId?: string;
+  recipientName: string;
+  phone: string;
+  status: ScheduledMessageRecipientStatus;
+  providerMessageId?: string;
+  errorMessage?: string;
+  sentAt?: string;
+  deliveredAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ScheduledMessage {
+  id: string;
+  userId: string;
+  createdBy?: string;
+  updatedBy?: string;
+  title: string;
+  messageBody: string;
+  senderId: string;
+  channel: 'generic' | 'dnd';
+  scheduledAt: string;
+  timezone: string;
+  status: ScheduledMessageStatus;
+  recipientCount: number;
+  processedAt?: string;
+  completedAt?: string;
+  lastError?: string;
+  createdAt: string;
+  updatedAt: string;
+  recipients?: ScheduledMessageRecipient[];
+}
+
+

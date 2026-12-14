@@ -1,4 +1,5 @@
 import { handleApiRequest, ApiEnv } from './server/apiHandler';
+import { runScheduledMessagesProcessor } from './server/scheduler';
 
 export interface WorkerEnv extends ApiEnv {
   ASSETS?: {
@@ -24,8 +25,6 @@ export default {
       }
 
       // Single-Page Application (SPA) routing fallback:
-      // If the static asset was not found and this is a GET request, serve index.html
-      // so client-side React Router handles URLs like /login, /app/dashboard, /app/sms/compose
       if (request.method.toUpperCase() === 'GET' || request.method.toUpperCase() === 'HEAD') {
         const indexRequest = new Request(new URL('/index.html', request.url), request);
         return env.ASSETS.fetch(indexRequest);
@@ -35,5 +34,13 @@ export default {
     }
 
     return new Response('Not Found', { status: 404 });
+  },
+
+  async scheduled(_controller: unknown, env: WorkerEnv, _ctx: unknown): Promise<void> {
+    try {
+      await runScheduledMessagesProcessor(env);
+    } catch (err) {
+      console.error('Scheduled cron execution error:', err);
+    }
   },
 };
